@@ -1,0 +1,18 @@
+table_name,constraint_type,constraint_name,column_name,ref_table,ref_column,on_delete
+circular_chunks,FOREIGN KEY,circular_chunks_doc_uid_fkey,doc_uid,circulars,doc_uid,CASCADE
+circular_chunks,PRIMARY KEY,circular_chunks_pkey,chunk_id,circular_chunks,chunk_id,""
+circular_chunks,UNIQUE,circular_chunks_doc_uid_chunk_index_key,chunk_index,circular_chunks,chunk_index,""
+circular_chunks,UNIQUE,circular_chunks_doc_uid_chunk_index_key,chunk_index,circular_chunks,doc_uid,""
+circular_chunks,UNIQUE,circular_chunks_doc_uid_chunk_index_key,doc_uid,circular_chunks,chunk_index,""
+circular_chunks,UNIQUE,circular_chunks_doc_uid_chunk_index_key,doc_uid,circular_chunks,doc_uid,""
+circular_images,FOREIGN KEY,circular_images_doc_uid_fkey,doc_uid,circulars,doc_uid,CASCADE
+circular_images,PRIMARY KEY,circular_images_pkey,image_id,circular_images,image_id,""
+circular_tables,FOREIGN KEY,circular_tables_doc_uid_fkey,doc_uid,circulars,doc_uid,CASCADE
+circular_tables,PRIMARY KEY,circular_tables_pkey,table_id,circular_tables,table_id,""
+circulars,PRIMARY KEY,circulars_pkey,doc_uid,circulars,doc_uid,""
+image_extractions,FOREIGN KEY,image_extractions_doc_uid_fkey,doc_uid,circulars,doc_uid,CASCADE
+image_extractions,PRIMARY KEY,image_extractions_pkey,extraction_id,image_extractions,extraction_id,""
+pipeline_stages,FOREIGN KEY,pipeline_stages_doc_uid_fkey,doc_uid,circulars,doc_uid,CASCADE
+pipeline_stages,PRIMARY KEY,pipeline_stages_pkey,doc_uid,pipeline_stages,doc_uid,""
+preprocessing_checkpoints,FOREIGN KEY,preprocessing_checkpoints_doc_uid_fkey,doc_uid,circulars,doc_uid,CASCADE
+preprocessing_checkpoints,PRIMARY KEY,preprocessing_checkpoints_pkey,doc_uid,preprocessing_checkpoints,doc_uid,""

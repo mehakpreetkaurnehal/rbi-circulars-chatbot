@@ -1,0 +1,22 @@
+# Preprocessing, Image Handling & PostgreSQL Dependencies
+# Keep separate from existing requirements.txt
+beautifulsoup4>=4.12.0
+pymupdf>=1.24.0
+pdfplumber>=0.11.0
+pillow>=10.0.0
+python-dotenv>=1.0.0
+PyYAML>=6.0.0
+psycopg2-binary>=2.9.9
+requests>=2.31.0
+
+# Storage pipeline (src/pipeline): embeddings + tokenizer + vision
+google-genai>=1.0.0
+tiktoken>=0.7.0
+
+# Local, free embeddings (BGE-M3) - no API keys, no per-token cost.
+# Install the CPU torch wheel first (smaller, no CUDA required):
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+torch>=2.2.0
+sentence-transformers>=3.0.0
+transformers>=4.40.0
+numpy>=1.26.0

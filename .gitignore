@@ -1,0 +1,46 @@
+# Python
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+env/
+
+# Environment variables
+.env
+.env.*
+
+# Allow example environment file
+!.env.example
+
+# Logs
+logs/
+*.log
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Scraped & processed corpus data
+data/
+
+# Databases & caches
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Experiment model weights, raw assets, and generated outputs
+# (or replace these three lines with `experiments/` to ignore the whole folder)
+experiments/*/local_models/
+experiments/*/outputs/
+experiments/*/raw_and_assets/
+
+# Test / tool caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/

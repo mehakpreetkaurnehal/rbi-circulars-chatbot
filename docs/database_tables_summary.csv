@@ -1,0 +1,10 @@
+table_name,relation_type,row_count,column_count,total_size,primary_key,foreign_keys
+circular_chunks,BASE TABLE,183,17,4856 kB,chunk_id,doc_uid -> circulars.doc_uid (CASCADE)
+circular_images,BASE TABLE,40,17,120 kB,image_id,doc_uid -> circulars.doc_uid (CASCADE)
+circulars,BASE TABLE,11,29,576 kB,doc_uid,(none)
+circular_tables,BASE TABLE,17,14,144 kB,table_id,doc_uid -> circulars.doc_uid (CASCADE)
+image_extractions,BASE TABLE,40,17,112 kB,extraction_id,doc_uid -> circulars.doc_uid (CASCADE)
+pipeline_stages,BASE TABLE,11,8,80 kB,doc_uid,doc_uid -> circulars.doc_uid (CASCADE)
+preprocessing_checkpoints,BASE TABLE,11,6,32 kB,doc_uid,doc_uid -> circulars.doc_uid (CASCADE)
+active_notifications_preprocessed,VIEW,11,29,(view - no storage),(none),(none - reads circulars)
+withdrawn_circulars_preprocessed,VIEW,0,29,(view - no storage),(none),(none - reads circulars)
