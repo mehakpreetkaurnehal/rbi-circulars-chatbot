@@ -44,3 +44,6 @@ experiments/*/raw_and_assets/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+# Database backups
+backup_*.sql
+*.dump

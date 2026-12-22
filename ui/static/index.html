@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RBI Circulars AI — Regulatory Assistant</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div id="app">
+    <aside id="sidebar" class="sidebar" aria-label="Conversations">
+      <div class="brand">
+        <div class="brand-mark">RBI</div>
+        <div class="brand-text">
+          <div class="brand-name">Circulars AI</div>
+          <div class="brand-sub">Regulatory Knowledge Assistant</div>
+        </div>
+      </div>
+
+      <button id="newChatBtn" class="new-chat-btn" type="button">
+        <span class="plus">+</span> New chat
+      </button>
+
+      <div class="sidebar-heading">
+        <span>Recent chats</span>
+        <button id="refreshConvsBtn" class="icon-btn small" type="button" title="Refresh conversations">↻</button>
+      </div>
+
+      <div id="conversationList" class="conversation-list">
+        <div class="empty-sidebar">Loading chats…</div>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="status-list">
+          <div class="status-row" id="statusDb">
+            <span class="status-dot neutral"></span>
+            <span class="status-text">Database: checking…</span>
+          </div>
+          <div class="status-row" id="statusRetrieval">
+            <span class="status-dot neutral"></span>
+            <span class="status-text">Retrieval: checking…</span>
+          </div>
+          <div class="status-row" id="statusLocal">
+            <span class="status-dot neutral"></span>
+            <span class="status-text">Ollama: checking…</span>
+          </div>
+        </div>
+        <button id="importBtn" class="ghost-btn" type="button">
+          Import existing answers
+        </button>
+        <div class="sidebar-note">
+          Search scope is fixed to <strong>ACTIVE</strong> circulars only.
+        </div>
+      </div>
+    </aside>
+
+    <div id="sidebarBackdrop" class="sidebar-backdrop"></div>
+
+    <main class="main">
+      <header class="topbar">
+        <button id="menuBtn" class="icon-btn menu-btn" type="button" aria-label="Open chats">☰</button>
+        <div class="topbar-title">
+          <h1 id="chatTitle">New chat</h1>
+          <span class="scope-pill">ACTIVE circulars only</span>
+        </div>
+        <div class="model-picker">
+          <label for="modelSelect">Answer model</label>
+          <select id="modelSelect" aria-label="Select answer model"></select>
+          <button id="refreshModelsBtn" class="icon-btn" type="button" title="Refresh models">↻</button>
+        </div>
+      </header>
+      <div id="modelHint" class="model-hint"></div>
+
+      <section id="chatScroll" class="chat-scroll">
+        <div id="welcome" class="welcome">
+          <div class="welcome-orb">RBI</div>
+          <h2>Ask the current RBI circulars</h2>
+          <p>
+            I search only <strong>ACTIVE</strong> RBI circulars using local hybrid
+            retrieval, rerank the best evidence, and answer with exact citations.
+            Choose Gemini or a local Ollama model above.
+          </p>
+          <div class="suggestions">
+            <button class="suggestion" type="button" data-question="What is the Liquidity Adjustment Facility rate?">
+              What is the Liquidity Adjustment Facility rate?
+            </button>
+            <button class="suggestion" type="button" data-question="What does circular 12836 say?">
+              What does circular 12836 say?
+            </button>
+            <button class="suggestion" type="button" data-question="What are the rules for bank finance to Non-Banking Financial Companies?">
+              Rules for bank finance to NBFCs
+            </button>
+            <button class="suggestion" type="button" data-question="Summarize RBI/2024-2025/101">
+              Summarize RBI/2024-2025/101
+            </button>
+          </div>
+          <div class="welcome-note">
+            First query can take up to a minute while local embedding and reranking
+            models load; later queries are faster.
+          </div>
+        </div>
+        <div id="messages" class="messages" aria-live="polite"></div>
+      </section>
+
+      <footer class="composer-wrap">
+        <form id="composer" class="composer">
+          <textarea
+            id="questionInput"
+            rows="1"
+            placeholder="Ask a question about ACTIVE RBI circulars…"
+            autocomplete="off"
+          ></textarea>
+          <button id="sendBtn" class="send-btn" type="submit" title="Send">
+            <span class="send-label">Send</span>
+          </button>
+        </form>
+        <div class="composer-note">
+          Grounded in retrieved ACTIVE circular chunks with citations
+          (<code>circular_id</code>, <code>chunk_id</code>). Verify important regulatory
+          details against the cited circular.
+        </div>
+      </footer>
+    </main>
+  </div>
+
+  <div id="toast" class="toast" role="status"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

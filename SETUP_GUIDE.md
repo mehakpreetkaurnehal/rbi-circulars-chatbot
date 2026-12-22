@@ -107,17 +107,17 @@ needed for them.
 flowchart TD
     A["Phase A — Raw ingestion<br/>Download HTML + PDF from RBI"] --> B["Phase B — Preprocessing<br/>Extract clean text, images, tables"]
     B --> C["Phase C — Storage pipeline<br/>Chunk → Embed → PostgreSQL/pgvector"]
-    C --> D["Phase D — Retrieval (future)<br/>Chatbot answers with citations"]
+    C --> D["Phase D — Retrieval layer<br/>Hybrid search + rerank -> cited evidence"]
     style C fill:#d8f0d8,stroke:#2e7d32,stroke-width:2px
-    style D fill:#eee,stroke:#999,stroke-dasharray: 5 5
+    style D fill:#d8f0d8,stroke:#2e7d32,stroke-width:2px
 ```
 
 | Phase | Status | What it produces | Run by |
 | :--- | :--- | :--- | :--- |
 | **A. Raw ingestion** | Done | `data/notifications/html/*.html`, `data/notifications/pdfs/*.pdf`, downloaded withdrawn-circular HTML | `ingest_notifications.py`, `download_all_contents.py`, `extract_withdrawn_circulars.py`, `scrape_circular_details.py` |
 | **B. Preprocessing** | Done | Clean Markdown + JSON packet (with images/tables) | `run_preprocessing.py` |
-| **C. Storage pipeline** | **Done (this guide)** | Chunks + 1024-d vectors inside PostgreSQL | `run_pipeline.py` |
-| **D. Retrieval / chat** | Not built yet | A question-answering app | future |
+| **C. Storage pipeline** | **Done** | Chunks + 1024-d vectors inside PostgreSQL | `run_pipeline.py` |
+| **D. Retrieval / chat** | **Retrieval layer done; answer layer next** | Ranked ACTIVE-only evidence with citations (no answer generation yet) | `run_retrieval.py` — see [`docs/RETRIEVAL_GUIDE.md`](docs/RETRIEVAL_GUIDE.md) |
 
 **In one sentence per phase**
 
@@ -128,9 +128,9 @@ flowchart TD
 - **C:** loads that packet, cleans it, cuts it into overlapping pieces
   (*chunks*), converts each chunk into 1024 numbers (*an embedding*), and stores
   everything in PostgreSQL so similarity search is possible.
-- **D (future):** takes a user's question, converts it to numbers with the same
-  model, finds the closest chunks in the database, and asks a language model to
-  answer using only those chunks.
+- **D:** takes a user's question, embeds it with the same BGE-M3 model, combines
+  vector + keyword + quoted-ID search over **ACTIVE** circulars only, reranks locally,
+  and returns the best chunks with citations; the answer-generation layer comes next.
 
 ---
 
@@ -456,7 +456,10 @@ rbi-circulars-chatbot/
 ├── data/                       # all downloaded and generated data
 ├── src/                        # all the Python code
 │   ├── preprocessing/          #   Phase B code
-│   └── pipeline/               #   Phase C code  ★ the main pipeline
+│   ├── pipeline/               #   Phase C code  ★ the storage pipeline
+│   └── retrieval/              #   Phase D code  ★ the search/retrieval layer
+├── evaluation/                 # evaluation question set (qa_set.csv)
+├── docs/                       # database + retrieval guides and schema CSVs
 ├── logs/                       # pipeline.log, preprocessing.log
 ├── venv/                       # the private Python toolbox
 ├── experiments/                # research notebooks kept for reference
@@ -476,6 +479,7 @@ rbi-circulars-chatbot/
 | `download_all_contents.py` | A | Downloads withdrawn-circular HTML bodies | `.\venv\Scripts\python.exe download_all_contents.py` |
 | `run_preprocessing.py` | **B** | Turns HTML/PDF into clean **Markdown + JSON packet** (+ images, tables); optionally loads into PostgreSQL | `.\venv\Scripts\python.exe run_preprocessing.py --all --scope active --load-pg` |
 | `run_pipeline.py` | **C** | The storage pipeline: **LOADED → PREPROCESSED → CHUNKED → EMBEDDED → STORED → VERIFIED** | `.\venv\Scripts\python.exe run_pipeline.py --all --workers 4` |
+| `run_retrieval.py` | **D** | Local retrieval CLI (no API keys): `ask`, `audit-identity`, `evaluate`; ACTIVE circulars only | `.\venv\Scripts\python.exe run_retrieval.py ask "What are the LCR requirements?"` |
 | `analyze_corpus.py` | helper | Reports corpus statistics | `.\venv\Scripts\python.exe analyze_corpus.py` |
 | `check_urls.py` | helper | Validates that catalog URLs respond | `.\venv\Scripts\python.exe check_urls.py` |
 | `inspect_notification_page.py` | helper | Debug: dumps one RBI page's structure | — |
@@ -547,16 +551,32 @@ data/
 
 | File | Contents |
 | :--- | :--- |
-| `DATABASE_STORAGE_GUIDE.md` | Plain-language guide to the database: tables, columns, relationships, indexes, queries |
-| `database_tables_summary.csv` | One row per table (rows, size, keys) |
-| `database_columns.csv` | Every column of every table |
-| `database_relationships.csv` | All PK/FK/UNIQUE relationships |
-| `database_indexes.csv` | Every index (including HNSW and GIN) |
-| `database_document_contents.csv` | Per-circular summary (chunks, images, tables) |
-| `database_pipeline_stages.csv` | Per-circular processing stage |
+| `docs/DATABASE_STORAGE_GUIDE.md` | Plain-language guide to the database: tables, columns, relationships, indexes, queries |
+| `docs/database_tables_summary.csv` | One row per table (rows, size, keys) |
+| `docs/database_columns.csv` | Every column of every table |
+| `docs/database_relationships.csv` | All PK/FK/UNIQUE relationships |
+| `docs/database_indexes.csv` | Every index (including HNSW and GIN) |
+| `docs/database_document_contents.csv` | Per-circular summary (chunks, images, tables) |
+| `docs/database_pipeline_stages.csv` | Per-circular processing stage |
+| `docs/RETRIEVAL_GUIDE.md` | Phase D retrieval layer: architecture, commands, config, evaluation, verification snapshot |
+| `docs/RETRIEVAL_RULES.md` | Agreed retrieval rules: ACTIVE-only scope, identity checks, fusion/rerank, citation policy, thresholds |
 
 > The CSVs are a **snapshot** (10 Dec 2026). The live database is authoritative;
 > the guide states the live numbers.
+
+### 7.7 `src/retrieval/` — Phase D code (local, no API keys)
+
+| File | Responsibility (plain words) |
+| :--- | :--- |
+| `config.py` | Retrieval settings (env-overridable); search scope is hard-coded `ACTIVE` |
+| `identity.py` | Normalises references; classifies ACTIVE vs WITHDRAWN twins; read-only audit |
+| `search.py` | Vector search, IDF-weighted full-text search, structured id/reference lookup |
+| `reranker.py` | Local cross-encoder wrapper (`BAAI/bge-reranker-base`, CPU) with 0..1 scores |
+| `pipeline.py` | `RetrievalEngine`: RRF fusion, diversity, rerank gate, selection, identity verdicts, evidence + context block |
+| `evaluation.py` | Loads `evaluation/qa_set.csv`; computes recall@k, MRR, chunk hit, refusal rate; writes MD/CSV reports |
+
+`evaluation/qa_set.csv` (5 starter rows) is the question set for measuring retrieval; the
+real 30–50 questions are to be authored by the user. See `docs/RETRIEVAL_GUIDE.md` §7.
 
 ---
 
@@ -818,6 +838,29 @@ CPU; a typical circular takes 1–3 minutes.
 # Force everything to be redone (rarely needed)
 .\venv\Scripts\python.exe run_pipeline.py --all --force --workers 4
 ```
+
+### Step 7 — Retrieval layer (Phase D, local models, no API keys)
+
+```powershell
+# Ask a question -> ranked ACTIVE-only evidence with citations
+.\venv\Scripts\python.exe run_retrieval.py ask "What are the LCR requirements for scheduled commercial banks?"
+
+# JSON output / no reranker / explicit circular id
+.\venv\Scripts\python.exe run_retrieval.py ask "..." --json
+.\venv\Scripts\python.exe run_retrieval.py ask "..." --no-rerank
+.\venv\Scripts\python.exe run_retrieval.py ask "What does circular 12836 say?"
+
+# Read-only ACTIVE/WITHDRAWN identity audit
+.\venv\Scripts\python.exe run_retrieval.py audit-identity --save
+
+# Evaluate on the question set (after 30-50 questions are authored)
+.\venv\Scripts\python.exe run_retrieval.py evaluate --qa evaluation/qa_set.csv --top-k 5
+```
+
+🕐 First query in a CLI process is ~40–60 s on CPU (loads BGE-M3 and the reranker);
+warm reranked queries are ~7–9 s. No API keys or network are used. Full details:
+[`docs/RETRIEVAL_GUIDE.md`](docs/RETRIEVAL_GUIDE.md) and
+[`docs/RETRIEVAL_RULES.md`](docs/RETRIEVAL_RULES.md).
 
 ### The "last 20 minutes" full run (copy-paste)
 
@@ -1109,8 +1152,8 @@ A report is written to
 ## 13. Configuration reference (.env)
 
 All settings live in `.env` at the project root and are read by
-`src/preprocessing/config.py` and `src/pipeline/config.py`. Defaults in the code
-match the values below.
+`src/preprocessing/config.py`, `src/pipeline/config.py` and
+`src/retrieval/config.py`. Defaults in the code match the values below.
 
 ### PostgreSQL
 
@@ -1157,6 +1200,23 @@ match the values below.
 | `GEMINI_KEYS` | *(optional)* | Comma-separated Gemini keys |
 | `API_KEYS` | *(optional)* | Comma-separated OpenRouter keys |
 
+### Retrieval (Phase D - all optional; scope is always ACTIVE)
+
+| Variable | Default | Meaning |
+| :--- | :--- | :--- |
+| `RETRIEVAL_VECTOR_K` / `RETRIEVAL_FTS_K` | `50` / `50` | Candidates per search branch |
+| `RETRIEVAL_RRF_K` | `60` | Reciprocal Rank Fusion constant |
+| `RETRIEVAL_RERANK` | `1` | Enable the local cross-encoder reranker |
+| `RETRIEVAL_RERANK_MODEL` | `BAAI/bge-reranker-base` | Local reranker model (HF cache) |
+| `RETRIEVAL_RERANK_CANDIDATES` | `12` | Fused candidates sent to the reranker (max 3/circular) |
+| `RETRIEVAL_RERANK_MAX_CHARS` | `1000` | Text prefix per candidate for the reranker |
+| `RETRIEVAL_FINAL_K` | `6` | Evidence chunks returned |
+| `RETRIEVAL_MAX_PER_CIRCULAR` | `2` | Max chunks from one circular in evidence |
+| `RETRIEVAL_MIN_RERANK_SCORE` | `0.10` | Provisional relevance gate (calibrate on QA set) |
+| `RETRIEVAL_STRONG_RERANK_SCORE` | `0.50` | "strong" label threshold |
+
+See [`docs/RETRIEVAL_GUIDE.md`](docs/RETRIEVAL_GUIDE.md) §6 for the full list.
+
 Fine print on embeddings vs images:
 
 - **Embeddings:** always local, always free, never need a key.
@@ -1167,42 +1227,38 @@ Fine print on embeddings vs images:
 
 ## 14. Current verified state of the project
 
-Measured on **15 Dec 2026** with local BGE-M3 on CPU.
+Measured from the live database on **20 Dec 2026** (supersedes the 15 Dec 12-document milestone).
 
 | Metric | Value |
 | :--- | :--- |
-| Active circulars processed | **12** |
-| Chunks created | **465** |
-| Chunks embedded | **465 (100%)** |
-| Embedding model / dimension | `BAAI/bge-m3` / **1024** |
+| Documents in database | **689** — 605 ACTIVE, 84 WITHDRAWN |
+| Chunks in database | **3,510** — 2,744 ACTIVE, 766 WITHDRAWN |
+| Chunks embedded | **3,510 / 3,510 (100%)**; 0 missing, 0 oversized |
+| Embedding model / dimension / revision | `BAAI/bge-m3` / **1024** / `5617a9f61b028005a4858fdac845db406aefb181` |
 | Vectors from another model | **0** |
-| Null embeddings | **0** |
-| Chunks over 1024 tokens | **0** (max observed **957**) |
-| Chunks in the 512–1024 band | **456 / 465 (98.1%)** |
-| Chunk types | prose 420, mixed 43, table 2 |
-| Images tracked | **40** (14 `OK`, 26 `OFFLINE_ONLY`, **0 failed**) |
-| Verification | **PASS — 15/15 checks** |
-| Database size on disk | ~**21 MB** |
-| Stage-run ledger | 241 rows (129 SUCCESS, 108 SKIPPED, 4 ABANDONED) |
-| Embedding cache | 469 vectors in SQLite |
-| Wall-clocks | ~10 min for 10 docs; ~11 min for `13730` (107 chunks); ~24 min for `12815` (257 chunks) |
+| Max chunk tokens | **987** (ACTIVE 987, WITHDRAWN 941) |
+| Average chunk tokens | ACTIVE 771, WITHDRAWN 804 |
+| Chunks in the 512–1024 band | **3,139 / 3,510 (89.4%)** |
+| Chunk types | prose 2,802 · mixed 430 · table 278 |
+| Database size on disk | ~**92 MB** |
+| Chunk vs document status mismatches | **0** |
+| Identity audit (ACTIVE vs WITHDRAWN twins) | **PASS** — 61 same-`circular_id` pairs, all `same_circular`; 0 cross-id reference matches; 1 WITHDRAWN doc with NULL `circular_id` (`withdrawn_supervision_1`) |
+| Retrieval smoke checks | ACTIVE-only evidence enforced on 6 queries; structured ID/reference lookup verified; see [`docs/RETRIEVAL_GUIDE.md`](docs/RETRIEVAL_GUIDE.md) §8 |
+| Evaluation set | 5 starter/control rows in `evaluation/qa_set.csv`; real 30–50 questions to be authored by the user |
 
-**Per-document counts**
+**Collections**
 
-| doc_uid | chunks | embedded | images | tables |
-| :--- | ---: | ---: | ---: | ---: |
-| active_12815 | 257 | 257 | 0 | 0 |
-| active_13730 | 107 | 107 | 38 | 2 |
-| active_13743 | 46 | 46 | 1 | 5 |
-| active_13744 | 7 | 7 | 1 | 1 |
-| active_13745 | 6 | 6 | 0 | 1 |
-| active_13746 | 3 | 3 | 0 | 3 |
-| active_13747 | 4 | 4 | 0 | 0 |
-| active_13748 | 4 | 4 | 0 | 0 |
-| active_13749 | 7 | 7 | 0 | 0 |
-| active_13750 | 2 | 2 | 0 | 0 |
-| active_13751 | 19 | 19 | 0 | 3 |
-| active_13752 | 3 | 3 | 0 | 2 |
+| Collection | Docs | Chunks | Embedded | Chunk status |
+| :--- | ---: | ---: | ---: | :--- |
+| ACTIVE | 605 | 2,744 | 2,744 | searchable by retrieval |
+| WITHDRAWN | 84 | 766 | 766 | stored unchanged, never returned |
+
+**Parked items (deliberately not changed):** 61 ACTIVE/WITHDRAWN twin pairs,
+leftover files for 5 previously deleted docs, duplicate rows in
+`data/all_withdrawn_circulars.json`, full withdrawn catalogue (~10,800 entries) not
+ingested, deferred manual content sign-off, and duplicate-row cleanup in both
+collections. Retrieval stays correct without touching them (ACTIVE-only scope +
+max 2 chunks per circular).
 
 ---
 
@@ -1243,7 +1299,7 @@ Get-Content logs\preprocessing.log -Tail 40
 | Local OCR for formulas | ₹0 when `rapid_latex_ocr` is installed |
 | Vision model on hard images | Only if cheap methods fail **and** you configured keys |
 
-Measured stage cost (from the ledger, `SUCCESS` rows only):
+Measured stage cost (from the ledger during the 12-document validation milestone; `SUCCESS` rows only):
 
 | Stage | Attempts | Average | Maximum | Total |
 | :--- | ---: | ---: | ---: | ---: |
@@ -1253,7 +1309,20 @@ Measured stage cost (from the ledger, `SUCCESS` rows only):
 | `EMBEDDED` | 13 | **274 s** | **1,424 s** | **3,564 s** |
 | `STORED` | 45 | 11 ms | 111 ms | 0.5 s |
 
-**Embedding is ~99.7% of all compute.** Everything else is effectively free.
+**Retrieval latency (20 Dec 2026, CPU, corpus 2,744 ACTIVE chunks)**
+
+| Step | Observed |
+| :--- | :--- |
+| Query embedding (cold, first call in process) | ~25–30 s (includes BGE-M3 model load) |
+| Query embedding (warm) | ~0.28 s |
+| Vector search top 50 (exact scan at current size) | ~60–100 ms |
+| Full-text search + RRF | ~120–180 ms combined with vector search |
+| Rerank 12 candidates (cold model load) | ~8–15 s load + ~7–15 s scoring |
+| Whole first query | ~40–60 s |
+| Whole warm query | ~7–9 s (rerank dominates) |
+| Cost | ₹0 — local models, no API keys |
+
+**Embedding is ~99.7% of storage compute.** Everything else is effectively free.
 This is why:
 
 - the embedding cache matters (unchanged text is never re-embedded),
@@ -1265,20 +1334,34 @@ driver on this PC is too old for current CUDA builds, hence CPU.
 
 ---
 
-## 17. What comes next (the chat/retrieval stage)
+## 17. What comes next (the chat / answer layer)
 
-Phase C deliberately stops at **storage + verification**. The next phase,
-retrieval, will:
+The retrieval layer (Phase D search) is now built — see
+[`docs/RETRIEVAL_GUIDE.md`](docs/RETRIEVAL_GUIDE.md). Given a question it:
 
-1. take the user's question and embed it with the **same BGE-M3 model**,
-2. find the closest chunks with pgvector (`embedding <=> question_vector`),
-3. optionally combine with keyword search on the `tsv` column (hybrid search),
-4. re-rank the best candidates,
-5. send the top chunks to a language model to write an answer **with citations**
-   to the exact circular.
+1. embeds the question with the **same local BGE-M3 model** (provenance-checked),
+2. runs vector search over **ACTIVE circulars only** with an exact scan at the current
+   2,744-chunk size (the HNSW index stays for growth) — top 50,
+3. combines it with PostgreSQL full-text search (`tsv`, IDF-weighted distinctive lexemes)
+   and deterministic lookup for quoted `circular_id` / RBI references,
+4. fuses the lists with Reciprocal Rank Fusion (k=60, structured boost),
+5. reranks the top 12 candidates (max 3 per circular) with the local
+   `BAAI/bge-reranker-base` cross-encoder, keeping exact ID matches exempt from the gate,
+6. drops adjacent/duplicate chunks, caps 2 chunks per circular, validates ACTIVE vs
+   WITHDRAWN identity, and returns up to 6 citable evidence chunks (`format_context`).
+7. uses **no API keys** and never modifies the database.
 
-Because vectors are normalised, cosine similarity is a plain dot product, and the
-HNSW index keeps search fast as the corpus grows.
+**Still to do for the chatbot**
+
+- **Author the evaluation question set** (`evaluation/qa_set.csv`): 30–50 real questions,
+  including 5–10 unanswerable controls; then run `run_retrieval.py evaluate` with and
+  without `--no-rerank` and calibrate the provisional relevance gate (default 0.10).
+- **Answer-generation layer:** send `format_context(result)` to an LLM (local no-key LLM
+  or a deliberately chosen API key), require citations to `chunk_id` / `circular_id`, and
+  refuse when evidence is weak or absent.
+- **Parked data items remain untouched:** catalogue duplicates, the 61 ACTIVE/WITHDRAWN
+  twins, leftover files for 5 deleted docs, duplicate withdrawn-catalogue rows, and manual
+  content sign-off. Retrieval handles them correctly without deleting anything.
 
 ---
 
@@ -1287,8 +1370,12 @@ HNSW index keeps search fast as the corpus grows.
 | Term | Meaning |
 | :--- | :--- |
 | **BGE-M3** | Open-source multilingual embedding model used here (1024-d, MIT). |
+| **ACTIVE / WITHDRAWN** | Lifecycle status of a circular; retrieval only ever returns ACTIVE content. |
 | **Chunk** | A ~800-token slice of a document that is stored and searched. |
+| **Citation** | The source identifiers attached to evidence: `circular_id`, reference no., headline, `chunk_id`. |
 | **Cosine similarity** | 0–1 measure of how alike two vectors are. |
+| **Cross-encoder (reranker)** | Local model that scores a (question, chunk) pair directly to refine the ranking. |
+| **RRF (Reciprocal Rank Fusion)** | Combining several ranked lists by summing `1 / (k + rank)`; avoids comparing incompatible scores. |
 | **Docker** | Runs software in a self-contained box (container). |
 | **Embedding** | 1024 numbers representing the meaning of text. |
 | **HNSW** | Fast "nearest vector" search index. |
@@ -1313,7 +1400,10 @@ HNSW index keeps search fast as the corpus grows.
 | `IMPLEMENTATION_PLAN_RAW_INGESTION.md` | Architecture of the ingestion phase |
 | `PREPROCESSING_ARCHITECTURE_AND_RESEARCH.md` | Preprocessing research/design notes |
 | `preprocess-storage.md` | Preprocessing + storage walkthrough |
-| `imp-15-12.md` | **Implementation notes for the storage pipeline (Phase C)** |
+| `imp-15-12.md` | **Implementation notes for the storage pipeline (Phase C) + Phase D retrieval notes** |
 | `docs/DATABASE_STORAGE_GUIDE.md` | Database-only deep dive (tables, columns, indexes, queries) |
+| `docs/RETRIEVAL_GUIDE.md` | **Retrieval layer guide (Phase D)** — architecture, commands, config, evaluation, verification snapshot |
+| `docs/RETRIEVAL_RULES.md` | **Retrieval rules** — ACTIVE-only scope, identity validation, fusion/rerank, citation policy, thresholds |
+| `evaluation/qa_set.csv` | Evaluation questions (starter rows; user authors 30–50) |
 | `PROJECT_ISSUES_FINDINGS_LOG.md` | Log of problems found and resolved |
 | **`SETUP_GUIDE.md`** | **This file — start here** |

@@ -1,0 +1,6 @@
+qid,question,expected_circular_id,expected_section,expected_chunk_id,category,difficulty,answerable,notes
+Q001,What LCR requirement applies to scheduled commercial banks?,12836,,,Basel III,medium,yes,starter example - verify and fill section/chunk after reading source
+Q002,What is the Liquidity Adjustment Facility rate?,12774,,,Liquidity,easy,yes,starter example - verify and fill section/chunk
+Q003,What are the rules for bank finance to Non-Banking Financial Companies?,12823,,,NBFC,medium,yes,starter example - verify and fill section/chunk
+Q004,What is today's BSE Sensex closing level?,,,,none,easy,no,unanswerable control
+Q005,What was the RBI repo rate in June 1995?,,,,none,hard,no,unanswerable control
